@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-}
+implementation("androidx.compose.material:material-icons-extended")}
 
 android {
     namespace = "com.ultron.ai"
