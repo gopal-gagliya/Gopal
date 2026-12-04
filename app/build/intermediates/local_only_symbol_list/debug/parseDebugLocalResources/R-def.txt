@@ -1,0 +1,8 @@
+R_DEF: Internal format may change without notice
+local
+mipmap ic_launcher
+string app_name
+string ultron_tagline
+string wake_word_default
+style Theme.UltronAI
+xml accessibility_service_config

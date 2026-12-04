@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ULTRON AI</string>
+    <string name="ultron_tagline">Your Gemini-powered personal AI</string>
+    <string name="wake_word_default">Hey Ultron</string>
+    <style name="Theme.UltronAI" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

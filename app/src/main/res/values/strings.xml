@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ULTRON AI</string>
+    <string name="ultron_tagline">Your Gemini-powered personal AI</string>
+    <string name="wake_word_default">Hey Ultron</string>
+</resources>
