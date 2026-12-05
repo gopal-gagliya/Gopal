@@ -2,102 +2,72 @@ package com.ultron.ai.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-(
-    private val baseUrl: String = "https://generativelanguage.googleapis.com/"
-) {
+class GeminiService(private val apiKey: String) {
 
-    val model = "gemini-flash-latest"{
-        Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(GeminiApi::class.java)
-    }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
 
-    suspend fun generateText(
-        apiKey: String,
-        model: String,
-        userMessage: String,
-        systemPrompt: String,
-        history: List<Pair<String, String>> = emptyList(),
-        temperature: Float = 0.7f
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(apiKey.isNotBlank()) { "Gemini API key is missing." }
-            require(model.isNotBlank()) { "Gemini model is not selected." }
+    private val baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
+    private val model = "gemini-flash-latest"
 
-            val contents = buildList {
-                history.forEach { (role, text) ->
-                    add(
-                        GeminiContent(
-                            role = role,
-                            parts = listOf(GeminiPart(text = text))
+    suspend fun generateText(prompt: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val json = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", prompt))
                         )
+                    )
+                )
+            }
+
+            val body = json.toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+            val request = Request.Builder()
+                .url("$baseUrl$model:generateContent?key=$apiKey")
+                .post(body)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val responseText = response.body?.string().orEmpty()
+
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        Exception("Gemini error ${response.code}: $responseText")
                     )
                 }
 
-                add(
-                    GeminiContent(
-                        role = "user",
-                        parts = listOf(GeminiPart(text = userMessage))
-                    )
-                )
+                val root = JSONObject(responseText)
+                val text = root
+                    .getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text")
+
+                Result.success(text)
             }
-
-            val request = GenerateContentRequest(
-                contents = contents,
-                systemInstruction = GeminiContent(
-                    role = "system",
-                    parts = listOf(GeminiPart(text = systemPrompt))
-                ),
-                generationConfig = GeminiGenerationConfig(
-                    temperature = temperature,
-                    maxOutputTokens = 2048
-                )
-            )
-
-            val response = api.generateContent(
-                model = model,
-                apiKey = apiKey,
-                request = request
-            )
-
-            response.error?.let { error ->
-                throw IllegalStateException(
-                    error.message ?: "Gemini request failed with status ${error.status}."
-                )
-            }
-
-            val reply = response.candidates
-                ?.firstOrNull()
-                ?.content
-                ?.parts
-                ?.mapNotNull { it.text }
-                ?.joinToString(separator = "\n")
-                ?.trim()
-
-            require(!reply.isNullOrBlank()) {
-                "Gemini returned an empty response."
-            }
-
-            reply
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
-    suspend fun testConnection(
-        apiKey: String,
-        model: String
-    ): Result<String> {
-        return generateText(
-            apiKey = apiKey,
-            model = model,
-            userMessage = "Reply with exactly: ULTRON_ONLINE",
-            systemPrompt = "You are ULTRON AI. Follow the user's test instruction precisely.",
-            history = emptyList(),
-            temperature = 0.0f
-        )
-    }
+    suspend fun testConnection(): Result<String> =
+        generateText("Reply with exactly: ULTRON connected")
 }
