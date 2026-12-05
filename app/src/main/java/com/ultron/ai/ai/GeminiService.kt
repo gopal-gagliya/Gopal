@@ -2,21 +2,14 @@ package com.ultron.ai.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 
 class GeminiService {
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
 
     private val baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
 
@@ -26,7 +19,7 @@ class GeminiService {
         userMessage: String,
         systemPrompt: String = "",
         history: List<Pair<String, String>> = emptyList(),
-        temperature: Double = 0.7
+        temperature: Float = 0.7f
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val contents = JSONArray()
@@ -62,40 +55,55 @@ class GeminiService {
                     )
             )
 
-            val json = JSONObject()
+            val payload = JSONObject()
                 .put("contents", contents)
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", temperature)
+                    JSONObject().put("temperature", temperature.toDouble())
                 )
 
-            val requestBody = json.toString()
-                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            val connection = URL("$baseUrl$model:generateContent?key=$apiKey")
+                .openConnection() as HttpURLConnection
 
-            val request = Request.Builder()
-                .url("$baseUrl$model:generateContent?key=$apiKey")
-                .post(requestBody)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val responseText = response.body?.string().orEmpty()
-
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        Exception("Gemini error ${response.code}: $responseText")
-                    )
-                }
-
-                val text = JSONObject(responseText)
-                    .getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-
-                Result.success(text)
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 30000
+            connection.readTimeout = 60000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.outputStream.use { output ->
+                output.write(payload.toString().toByteArray(Charsets.UTF_8))
             }
+
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+
+            val responseText = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader ->
+                    reader.readText()
+                }
+            }.orEmpty()
+
+            connection.disconnect()
+
+            if (responseCode !in 200..299) {
+                return@withContext Result.failure(
+                    Exception("Gemini error $responseCode: $responseText")
+                )
+            }
+
+            val text = JSONObject(responseText)
+                .getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+
+            Result.success(text)
         } catch (e: Exception) {
             Result.failure(e)
         }
