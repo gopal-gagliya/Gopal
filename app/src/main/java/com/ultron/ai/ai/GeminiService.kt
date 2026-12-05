@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class GeminiService(private val apiKey: String) {
+class GeminiService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -19,28 +19,62 @@ class GeminiService(private val apiKey: String) {
         .build()
 
     private val baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
-    private val model = "gemini-flash-latest"
 
-    suspend fun generateText(prompt: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun generateText(
+        apiKey: String,
+        model: String = "gemini-flash-latest",
+        userMessage: String,
+        systemPrompt: String = "",
+        history: List<Pair<String, String>> = emptyList(),
+        temperature: Double = 0.7
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val json = JSONObject().apply {
-                put(
-                    "contents",
-                    JSONArray().put(
-                        JSONObject().put(
+            val contents = JSONArray()
+
+            if (systemPrompt.isNotBlank()) {
+                contents.put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put(
                             "parts",
-                            JSONArray().put(JSONObject().put("text", prompt))
+                            JSONArray().put(JSONObject().put("text", systemPrompt))
                         )
-                    )
                 )
             }
 
-            val body = json.toString()
+            history.forEach { (role, text) ->
+                contents.put(
+                    JSONObject()
+                        .put("role", role)
+                        .put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", text))
+                        )
+                )
+            }
+
+            contents.put(
+                JSONObject()
+                    .put("role", "user")
+                    .put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", userMessage))
+                    )
+            )
+
+            val json = JSONObject()
+                .put("contents", contents)
+                .put(
+                    "generationConfig",
+                    JSONObject().put("temperature", temperature)
+                )
+
+            val requestBody = json.toString()
                 .toRequestBody("application/json; charset=utf-8".toMediaType())
 
             val request = Request.Builder()
                 .url("$baseUrl$model:generateContent?key=$apiKey")
-                .post(body)
+                .post(requestBody)
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -52,8 +86,7 @@ class GeminiService(private val apiKey: String) {
                     )
                 }
 
-                val root = JSONObject(responseText)
-                val text = root
+                val text = JSONObject(responseText)
                     .getJSONArray("candidates")
                     .getJSONObject(0)
                     .getJSONObject("content")
@@ -68,6 +101,13 @@ class GeminiService(private val apiKey: String) {
         }
     }
 
-    suspend fun testConnection(): Result<String> =
-        generateText("Reply with exactly: ULTRON connected")
+    suspend fun testConnection(
+        apiKey: String,
+        model: String = "gemini-flash-latest"
+    ): Result<String> =
+        generateText(
+            apiKey = apiKey,
+            model = model,
+            userMessage = "Reply with exactly: ULTRON connected"
+        )
 }
