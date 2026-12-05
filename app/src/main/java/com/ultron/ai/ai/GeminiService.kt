@@ -5,11 +5,11 @@ import kotlinx.coroutines.withContext
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
-class GeminiService(
+(
     private val baseUrl: String = "https://generativelanguage.googleapis.com/"
 ) {
 
-    private val api: GeminiApi by lazy {
+    val model = "gemini-flash-latest"{
         Retrofit.Builder()
             .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())
